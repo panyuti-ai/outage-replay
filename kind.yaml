@@ -1,0 +1,10 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes: [{role: control-plane}, {role: worker}, {role: worker}, {role: worker}]
+kubeadmConfigPatchesJSON6902:
+- kind: ClusterConfiguration
+  group: kubeadm.k8s.io
+  version: v1beta4
+  patch: |
+    # Events normally vanish after an hour, and a shift can take longer.
+    - {op: add, path: /apiServer/extraArgs/-, value: {name: event-ttl, value: 72h}}

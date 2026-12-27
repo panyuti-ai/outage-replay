@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: telemetry}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: telemetry, namespace: telemetry}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: telemetry}
+rules:
+- {apiGroups: [""], resources: [events], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: telemetry}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: telemetry}
+subjects: [{kind: ServiceAccount, name: telemetry, namespace: telemetry}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: telemetry, namespace: telemetry}
+spec:
+  selector: {matchLabels: {app: telemetry}}
+  template:
+    metadata: {labels: {app: telemetry}}
+    spec:
+      serviceAccountName: telemetry
+      containers:
+      - name: telemetry
+        image: outage-replay:dev
+        args: [agent]
+        env:
+        - {name: MACHINES, value: "300"} # each pod stands for 300 machines
+        - {name: EVERY, value: 5s}

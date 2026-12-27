@@ -1,0 +1,65 @@
+# outage-replay
+
+[English](README.md)
+
+把真的發生過的 K8s 大事故，搬到你自己的電腦上重演一次，換你值班。
+
+    ./oncall start
+
+它會開四台小機器、開一間商店，然後有人上了一個改動，商店就照著那家公司當年的樣子倒掉，連 `kubectl` 都可能沒反應。你先把商店救回來，再改掉一個東西讓它不會發生第二次。最後工具會把一模一樣的改動再上一次，看你改得對不對。
+
+| 事故 | 發生什麼事 | 狀態 |
+| --- | --- | --- |
+| [OpenAI，2024 年 12 月 11 日](https://status.openai.com/incidents/ctrsv3lwd797) | 一個監控工具把 API server（K8s 的總機）打爆，DNS 跟著倒 | 可以玩 |
+
+## 試試看
+
+需要 Linux 或 WSL、4 顆 CPU、4 GB 可用記憶體、大約 3 GB 硬碟，還有 Docker、[kind](https://kind.sigs.k8s.io)、kubectl。
+
+    git clone https://github.com/panyuti-ai/outage-replay && cd outage-replay
+    export ONCALL_LANG=zh   # 說明用中文
+    ./oncall start     # 幾分鐘，然後呼叫器會響
+    ./oncall status    # 客人現在看到什麼
+    ./oncall shell     # 開始動手，你打的指令會進報告
+    ./oncall hint      # 給一個提示，會算次數
+    ./oncall done      # 檢查商店是不是真的好了
+    ./oncall prove     # 把同一個改動再上一次
+    ./oncall stop      # 全部刪掉
+
+如果開始的第 2 步失敗，多半是系統的檔案監看名額太少。`sudo sysctl fs.inotify.max_user_instances=512` 可以放寬[這個上限](https://kind.sigs.k8s.io/docs/user/known-issues/)，重開機後會變回來。
+
+每值一次班，`reports/` 裡會多一份報告：客人斷線多久、你幾分幾秒打了什麼、你的修法有沒有擋住。
+
+## 真的擋得住嗎
+
+<details><summary>有雷：測試結果</summary>
+
+![同一個改動上三次，每一秒客人打不打得開商店](docs/replay.zh.svg)
+
+一模一樣的改動再上一次，看兩分鐘，用 4 顆 CPU 的機器：
+
+| 先改了什麼 | 120 次裡打不開幾次 | `kubectl` 沒回應 |
+| --- | --- | --- |
+| 什麼都不改 | 95、98、76、101、62 | 大部分時間 |
+| 把 DNS 搬離總機那台 | 0、0、0、0 | 大部分時間 |
+| 給監控工具一點點額度 | 0、0 | 從來沒有 |
+
+另一台用 WSL 的電腦，搬走 DNS 後結果也一樣：120 次裡 0 次打不開，`kubectl` 14 次裡有 11 次沒回應。
+
+中間那一列最有意思：總機一樣倒，卻沒有客人發現。為什麼它反而可能是比較好的選擇，寫在[解答](cases/openai-2024/answer/README.zh.md)裡。
+
+</details>
+
+## 跟真的差在哪
+
+- 真的那次是機器非常多、總機大小正常。這裡是工作量正常、總機很小：1 顆 CPU、1.8 GB。壞掉的順序一樣，規模不一樣。
+- 這裡只有一個叢集、一台總機。OpenAI 有幾百個叢集，那次大型的大多中了。
+- 這裡的客人每次都重新查地址，所以沒有真實事故裡「舊地址還能撐 20 分鐘」那一段。
+- 這裡收回改動只要一行指令。真的那次，工程師被鎖在門外，三條路同時試才進得去。
+
+## 也可以看看
+
+- [sevzero](https://github.com/runbook-cloud/sevzero) 題目多很多（2026 年 12 月 27 日有 176 題），也有一題是照這次事故做的。照它自己的說明，那一題練的是單台機器上「請求被限速」，題目也會告訴你要修什麼。想練得廣就選它。
+- [SREGym](https://arxiv.org/abs/2605.07161) 把公開的事故報告做成給 AI 考的題目。
+
+[這是做給誰的](docs/PRODUCT.md) · [怎麼做的](docs/DESIGN.md) · [會對你的電腦做什麼](docs/SECURITY.md)
