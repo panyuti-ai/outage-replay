@@ -9,4 +9,4 @@ jobs:
     - uses: actions/setup-go@v7
       with: {go-version-file: go.mod, cache: false}
     - run: test -z "$(gofmt -l cmd)" && go vet ./... && go test ./...
-    - run: shellcheck oncall test/e2e.sh
+    - run: shellcheck oncall test/*.sh cases/*/*.sh

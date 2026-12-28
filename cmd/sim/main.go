@@ -23,7 +23,7 @@ const account = "/var/run/secrets/kubernetes.io/serviceaccount/"
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: sim web|user|agent|fill|reach")
+		log.Fatal("usage: sim web|user|agent|fill|reach|policy")
 	}
 	switch os.Args[1] {
 	case "web":
@@ -41,6 +41,8 @@ func main() {
 		if code, err := c.do("GET", "/version", "", nil); err != nil || code != http.StatusOK {
 			log.Fatalf("no answer from the API: %d %v", code, err)
 		}
+	case "policy":
+		policy(env("HOST", "policy.policy.svc"), env("CONFIGURATION", "policy"))
 	default:
 		log.Fatalf("unknown part %q", os.Args[1])
 	}

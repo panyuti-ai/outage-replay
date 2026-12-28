@@ -3,15 +3,15 @@
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 HERE=$PWD CLUSTER=oncall STATE=$PWD/.oncall
-CASE=openai-2024; [ -f "$STATE/case" ] && CASE=$(cat "$STATE/case")
+CASE=${2:-openai-2024}; [ -f "$STATE/case" ] && CASE=$(cat "$STATE/case")
+DIR=cases/$CASE
 export KUBECONFIG=$STATE/kubeconfig # your own ~/.kube/config is never touched
-CP=$CLUSTER-control-plane
-MEMORY=(--memory 1800m --memory-swap 1800m)
+export CP=$CLUSTER-control-plane
 
 zh() { [[ ${ONCALL_LANG:-${LANG:-}} == zh* ]]; }
 say() { if zh; then echo "$2"; else echo "$1"; fi; }
 die() { say "$@" >&2; exit 1; }
-text() { if zh && [ -f "cases/$CASE/$1.zh.md" ]; then cat "cases/$CASE/$1.zh.md"; else cat "cases/$CASE/$1.md"; fi; }
+text() { if zh && [ -f "$DIR/$1.zh.md" ]; then cat "$DIR/$1.zh.md"; else cat "$DIR/$1.md"; fi; }
 quiet() { "$@" >/dev/null 2>&1; }
 now() { date -u +%s; }
 span() { printf '%dm %02ds' $(($1 / 60)) $(($1 % 60)); }
@@ -19,8 +19,10 @@ nodes() { docker ps -a --filter "label=io.x-k8s.kind.cluster=$CLUSTER" --format 
 workers() { nodes | grep worker; }
 api() { quiet timeout "${1:-5}" kubectl get namespace shop; }
 event() { echo "$(now) $*" >>"$STATE/events"; }
-# A real fleet grows until its control plane is too small. Here the control plane shrinks instead.
-shrink() { docker update --cpus "$1" "${MEMORY[@]}" $CP >/dev/null; echo "$1" >"$STATE/cpus"; }
+load() { # copies an image into every machine
+  local n
+  for n in $(nodes); do docker save "$1" | docker exec -i "$n" ctr -n k8s.io images import - >"$STATE/import" 2>&1 || die "Loading the image failed: $(cat "$STATE/import")" "映像檔載入失敗：$(cat "$STATE/import")"; done
+}
 trap 'say "Stopped by an error in line $LINENO: $BASH_COMMAND" "第 $LINENO 行出錯，停在這裡：$BASH_COMMAND" >&2' ERR
 running() {
   [ -f "$STATE/started" ] || die "Nothing is running. Try ./oncall start" "還沒開始，先跑 ./oncall start"
@@ -43,6 +45,7 @@ failed() {
 start() {
   local tool n
   for tool in docker kind kubectl; do command -v $tool >/dev/null || die "Please install $tool first" "請先裝 $tool"; done
+  [ -f "$DIR/case.sh" ] || die "No such case. There is: $(basename -a cases/* | paste -sd" ")" "沒有這一場。現在有：$(basename -a cases/* | paste -sd" ")"
   [ -f "$STATE/started" ] && die "A shift is already running. ./oncall stop ends it." "已經有一場在跑，./oncall stop 可以結束它"
   mkdir -p "$STATE" reports; rm -f "$STATE"/{events,commands}; echo "$CASE" >"$STATE/case"
 
@@ -54,20 +57,16 @@ start() {
   docker build -q -t outage-replay:dev . >/dev/null
   say "2/4 Starting four machines" "2/4 開四台機器"
   quiet kind delete cluster --name $CLUSTER || true
-  kind create cluster --name $CLUSTER --config "${KIND_CONFIG:-kind.yaml}" --kubeconfig "$KUBECONFIG"
-  docker update "${MEMORY[@]}" $CP >/dev/null
-  for n in $(nodes); do docker save outage-replay:dev | docker exec -i "$n" ctr -n k8s.io images import - >"$STATE/import" 2>&1 || die "Loading the image failed: $(cat "$STATE/import")" "映像檔載入失敗：$(cat "$STATE/import")"; done
-  say "3/4 Opening the shop, with the events of a busy day" "3/4 開店，並留下忙了一天的 60000 筆事件紀錄"
-  kubectl apply -f "cases/$CASE/shop.yaml" >/dev/null
-  quiet kubectl -n batch wait --for=condition=complete job/fill --timeout=5m
-  quiet kubectl -n shop rollout status deploy/user --timeout=2m
-  shrink 1
+  kind create cluster --name $CLUSTER --config "${KIND_CONFIG:-$DIR/kind.yaml}" --kubeconfig "$KUBECONFIG"
+  load outage-replay:dev
+  prepare
   say "4/4 Someone ships a change. Waiting for your pager" "4/4 有人上了一個改動，等呼叫器響"
   sleep 15; now >"$STATE/started"
-  kubectl apply -f "cases/$CASE/change.yaml" >/dev/null
+  ship
   for n in $(seq 1 60); do
-    if [ "$(failed $(($(now) - 12)))" -ge 5 ] && { ! api 5 || [ "$n" -gt 15 ]; }; then break; fi
-    case $n in 20) shrink 0.7 ;; 40) shrink 0.4 ;; 60) die "The outage did not happen on this computer. ./oncall stop cleans up." "這台電腦沒有重演成功，用 ./oncall stop 清掉" ;; esac
+    if [ "$(failed $(($(now) - 12)))" -ge 5 ] && paging "$n"; then break; fi
+    harder "$n"
+    [ "$n" -lt 60 ] || die "The outage did not happen on this computer. ./oncall stop cleans up." "這台電腦沒有重演成功，用 ./oncall stop 清掉"
     sleep 3
   done
   visits "$(cat "$STATE/started")" | awk '/FAIL/{print $1; exit}' >"$STATE/down"
@@ -77,11 +76,11 @@ start() {
 
 status() {
   running
-  local t recent bad why
-  t=$(now); recent=$(visits 0 $((t - 3)) | tail -10); bad=$(grep -c FAIL <<<"$recent" || true)
+  local t recent good why
+  t=$(now); recent=$(visits $((t - 30)) $((t - 3)) | tail -10); good=$(awk 'NF && !/FAIL/{n++} END{print n+0}' <<<"$recent")
   why=$(awk '/FAIL/{sub(/.*FAIL /,""); sub(/ [^ ]*$/,""); print}' <<<"$recent" | sort | uniq -c | sort -rn | awk 'NR==1{$1="";print}')
   why=${why# }; if zh; then why=${why/name lookup/找不到商店的地址}; why=${why/connection/連不上商店}; why=${why/answer/商店沒有回答}; fi
-  say "users    $((10 - bad)) of the last 10 visits worked${why:+, failing at: $why}" "使用者   最近 10 次有 $((10 - bad)) 次成功${why:+，卡在：$why}"
+  say "users    $good of the last 10 visits worked${why:+, failing at: $why}" "使用者   最近 10 次有 $good 次成功${why:+，卡在：$why}"
   if api 5; then say "kubectl  answers" "kubectl  有回應"; else say "kubectl  no answer" "kubectl  沒有回應"; fi
   say "clock    $(span $(($(now) - $(cat "$STATE/down")))) since users started failing" "時間     使用者開始連不上後 $(span $(($(now) - $(cat "$STATE/down"))))"
 }
@@ -104,7 +103,7 @@ RC
 hint() {
   running
   local n; n=$(($(grep -c ' hint' "$STATE/events" || true) + 1))
-  text hints | awk -v n=$n '/^## /{i++} i==n' | grep . || die "No more hints. The whole story is in cases/$CASE/answer/README.md" "提示用完了，完整解法在 cases/$CASE/answer/README.zh.md"
+  text hints | awk -v n=$n '/^## /{i++} i==n' | grep . || die "No more hints. The whole story is in $DIR/answer/README.md" "提示用完了，完整解法在 $DIR/answer/README.zh.md"
   event "hint $n"
 }
 
@@ -149,6 +148,7 @@ finish() {
   api 5 || die "Not yet: kubectl still gets no answer." "還沒好：kubectl 還是沒有回應"
   local bad; bad=$(failed $(($(now) - 60)))
   [ "$bad" -eq 0 ] || die "Not yet: $bad visits failed in the last minute." "還沒好：最近一分鐘還有 $bad 次連不上"
+  restored
   reach || die "Not yet: users are fine, but pods cannot reach the API. Is an emergency block still in place?" "還沒好：使用者正常了，但程式連不到 API。你是不是還留著緊急封鎖？"
   local up; up=$(visits "$(cat "$STATE/down")" | awk '/FAIL/{t=$1} END{print t+1}')
   echo "$up" >"$STATE/up"; event recovered
@@ -158,32 +158,12 @@ finish() {
   say "Now make sure it cannot happen again, then run ./oncall prove" "接著想辦法讓它不會再發生，弄好後跑 ./oncall prove"
 }
 
-block() { local n; for n in $(workers); do docker exec "$n" iptables -I FORWARD -p tcp --dport 6443 -m comment --comment oncall -j DROP; done; }
-unblock() { local n; for n in $(workers); do while quiet docker exec "$n" iptables -D FORWARD -p tcp --dport 6443 -m comment --comment oncall -j DROP; do :; done; done; }
-
-# Takes the change back even while the API server is drowning, and lifts the block only once it is really gone.
-rollback() {
-  local n; block
-  docker update --cpus "$(docker info --format '{{.NCPU}}')" $CP >/dev/null
-  # Without this, kubelet waits up to five minutes before it restarts what kept crashing.
-  quiet timeout 30 docker exec $CP systemctl restart kubelet || true
-  for n in $(seq 1 150); do
-    if api 5 && quiet timeout 30 kubectl delete -f "cases/$CASE/change.yaml" --ignore-not-found --wait=false; then
-      quiet timeout 10 kubectl -n telemetry delete pod --all --wait=false || true
-      if ! shipped; then unblock; return; fi
-    fi
-    sleep 2
-  done
-  die "The change could not be taken back. ./oncall stop starts over." "改動收不回來，用 ./oncall stop 重來"
-}
-shipped() { local n; for n in $(workers); do [ -z "$(docker exec "$n" crictl ps -q --label io.kubernetes.pod.namespace=telemetry)" ] || return 0; done; return 1; }
-
 prove() {
   running
   local n from tries=0 locked=0 bad ran=0
   [ -f "$STATE/up" ] || die "First bring the shop back: ./oncall done" "先把商店救回來：./oncall done"
   rollback
-  shrink "$(cat "$STATE/cpus")"
+  arm
   for n in $(seq 1 60); do
     [ "$(failed $(($(now) - 19)))" -eq 0 ] && api 5 && break
     [ "$n" -lt 60 ] || die "The shop is not healthy yet. Fix that first." "商店現在還不正常，先把它修好"
@@ -193,7 +173,7 @@ prove() {
   reach || die "Pods cannot reach the API. Is an emergency block still in place?" "程式連不到 API，你是不是還留著緊急封鎖？"
   from=$(now); event "same change again"
   say "Shipping the same change again. Watching for two minutes, then cleaning up" "再上一次一模一樣的改動，看兩分鐘，再花幾分鐘收拾"
-  kubectl apply -f "cases/$CASE/change.yaml" >/dev/null || say "Your cluster refused the change" "你的叢集直接擋下了這個改動"
+  ship || say "Your cluster refused the change" "你的叢集直接擋下了這個改動"
   while [ $(($(now) - from)) -lt 120 ]; do sleep 5; tries=$((tries + 1)); api 5 || locked=$((locked + 1)); shipped && ran=1; done
   bad=$(failed "$from")
   [ $ran = 1 ] || say "The change never started on any machine." "這個改動沒有在任何一台機器上跑起來。"
@@ -245,8 +225,11 @@ stop() {
   say "Cluster removed. Reports are kept." "叢集刪掉了，報告都還在"
 }
 
+# shellcheck source=/dev/null
+[ ! -f "$DIR/case.sh" ] || . "$DIR/case.sh"
+
 case ${1:-} in
   start | status | shell | hint | prove | stop) "$1" ;;
   done) finish ;;
-  *) say "usage: ./oncall start | status | shell | hint | done | prove | stop" "用法：./oncall start | status | shell | hint | done | prove | stop" ;;
+  *) say "usage: ./oncall start [case] | status | shell | hint | done | prove | stop" "用法：./oncall start [事故] | status | shell | hint | done | prove | stop" ;;
 esac

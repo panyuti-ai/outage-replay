@@ -1,0 +1,12 @@
+# Machines do not tell each other where pods live. They all ask the route reflectors.
+apiVersion: crd.projectcalico.org/v1
+kind: BGPConfiguration
+metadata: {name: default}
+spec: {nodeToNodeMeshEnabled: false, asNumber: 64512}
+---
+apiVersion: crd.projectcalico.org/v1
+kind: BGPPeer
+metadata: {name: route-reflectors}
+spec:
+  nodeSelector: all()
+  peerSelector: has(node-role.kubernetes.io/master)

@@ -1,0 +1,7 @@
+# The network picks its route reflectors by a label that only you use.
+apiVersion: crd.projectcalico.org/v1
+kind: BGPPeer
+metadata: {name: route-reflectors}
+spec:
+  nodeSelector: all()
+  peerSelector: has(route-reflector)
