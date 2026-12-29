@@ -14,7 +14,7 @@ rescue() {
   kubectl -n shop rollout status deploy/store --timeout=3m
   again choked || { echo "the backlog did not hurt"; exit 1; }
   echo "ok: the stores are back and the gate runs out of memory"
-  kubectl -n shop set resources deploy/gate --limits=memory=512Mi
+  kubectl -n shop set resources deploy/gate --limits=memory=1Gi
   finished
 }
 

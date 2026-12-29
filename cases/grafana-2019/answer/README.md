@@ -21,9 +21,9 @@ More machines fixed that. Then the proxies in front ran out of memory, with more
    Or let the new customer wait: `kubectl -n big-customer scale deploy store --replicas=0`.
 4. The stores are back and the shop closes again: `gate` is `OOMKilled`. The partners send everything they kept. Give it room for that:
 
-       kubectl -n shop set resources deploy/gate --limits=memory=512Mi
+       kubectl -n shop set resources deploy/gate --limits=memory=1Gi
 
-   More gates also work: `kubectl -n shop scale deploy gate --replicas=6`.
+   512Mi was too little on a fast computer: one of the two gates kept dying until the backlog was gone. More gates also work: `kubectl -n shop scale deploy gate --replicas=6`.
 5. `./oncall done`.
 
 ## Making it hold
@@ -33,7 +33,7 @@ Say who matters. That is what the class was made for:
     kubectl -n shop patch deployment store --patch-file cases/grafana-2019/answer/priority.yaml
     kubectl -n shop rollout status deployment store
 
-The new stores push the old ones out one at a time, and customers do not notice. Then `./oncall prove`: the big customer's stores wait, ours stay.
+The new stores push the old ones out one at a time, and customers do not notice. They can also push out a store of the big customer, for about a minute. Do the same with `-n big-customer` afterwards, and nobody can push the other. Then `./oncall prove`: the big customer's stores wait, ours stay.
 
 The other end works too: `medium` should not be the default as long as anything important runs without a class.
 

@@ -82,6 +82,8 @@ The same change, shipped again and watched for two minutes:
 
 The second row is the trap: it looks made for this, and it does not hold. Why, and what each of the last three costs, is in [the answer](cases/grafana-2019/answer/README.md).
 
+A second computer, running WSL, gave the same result with `high` for the stores: 0 of 120 visits failed, and `kubectl` always answered.
+
 </details>
 
 ## What is different from the real one

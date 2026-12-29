@@ -83,6 +83,8 @@
 
 第二列是陷阱：看起來就是為這種事做的，卻擋不住。原因和最後三列各自的代價，寫在[解答](cases/grafana-2019/answer/README.zh.md)裡。
 
+另一台用 WSL 的電腦，把 store 改成 `high` 後結果一樣：120 次裡 0 次打不開，`kubectl` 每次都有回應。
+
 </details>
 
 ## 跟真的差在哪

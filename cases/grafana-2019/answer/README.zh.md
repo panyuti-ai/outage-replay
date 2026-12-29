@@ -21,9 +21,9 @@ Grafana 有一種程式叫 ingester，專門收客人送來的資料。它很大
    或請新客戶先等：`kubectl -n big-customer scale deploy store --replicas=0`。
 4. store 都回來了，商店又關門：`gate` 變成 `OOMKilled`，意思是記憶體用超過上限被停掉。合作店家正在把留著的訂單全部送過來。給它多一點記憶體：
 
-       kubectl -n shop set resources deploy/gate --limits=memory=512Mi
+       kubectl -n shop set resources deploy/gate --limits=memory=1Gi
 
-   多開幾個 gate 也可以：`kubectl -n shop scale deploy gate --replicas=6`。
+   只給 512Mi，在比較快的電腦上不夠：兩個 gate 有一個一直死，等訂單送完才停。多開幾個 gate 也可以：`kubectl -n shop scale deploy gate --replicas=6`。
 5. `./oncall done`。
 
 ## 怎麼讓它不再發生
@@ -33,7 +33,7 @@ Grafana 有一種程式叫 ingester，專門收客人送來的資料。它很大
     kubectl -n shop patch deployment store --patch-file cases/grafana-2019/answer/priority.yaml
     kubectl -n shop rollout status deployment store
 
-新的 store 會一次擠掉一個舊的，客人不會發現。再打 `./oncall prove`：大客戶的 store 在旁邊等，我們的都還在。
+新的 store 會一次擠掉一個舊的，客人不會發現。但也可能把大客戶的一個 store 擠掉大約一分鐘。之後用 `-n big-customer` 再做一次，兩邊就誰也擠不走誰。再打 `./oncall prove`：大客戶的 store 在旁邊等，我們的都還在。
 
 改另一邊也可以：只要還有重要的東西沒寫優先順序，`medium` 就不該是預設值。
 
