@@ -8,6 +8,7 @@ sized() { sed "s/STORE_MEMORY/$(cat "$STATE/memory")/" "$DIR/$1"; }
 switch_off() {
   local n
   for n in "${SPARE[@]}"; do
+    docker update --restart=no "$n" >/dev/null # or it comes back with Docker
     docker stop "$n" >/dev/null
     quiet kubectl delete node "$n" --ignore-not-found
     quiet kubectl delete pod -A --field-selector "spec.nodeName=$n" --force --grace-period=0
