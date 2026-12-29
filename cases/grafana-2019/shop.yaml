@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: store, namespace: shop}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: store}}
+  template:
+    metadata: {labels: {app: store}}
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: store
+        image: outage-replay:dev
+        args: [store]
+        ports: [{containerPort: 8080}]
+        readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 2}
+        resources: {requests: {memory: STORE_MEMORY}} # 60% of a machine
+---
+apiVersion: v1
+kind: Service
+metadata: {name: store, namespace: shop}
+spec: {clusterIP: None, selector: {app: store}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gate, namespace: shop}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: gate}}
+  template:
+    metadata: {labels: {app: gate}}
+    spec:
+      containers:
+      - name: gate
+        image: outage-replay:dev
+        args: [gate]
+        ports: [{containerPort: 8080}]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        resources: {requests: {memory: 64Mi}, limits: {memory: 96Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gate, namespace: shop}
+spec: {selector: {app: gate}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: partners, namespace: shop}
+spec:
+  selector: {matchLabels: {app: partners}}
+  template:
+    metadata: {labels: {app: partners}}
+    spec:
+      containers:
+      - {name: partners, image: "outage-replay:dev", args: [feed]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: user, namespace: shop}
+spec:
+  selector: {matchLabels: {app: user}}
+  template:
+    metadata: {labels: {app: user}}
+    spec:
+      containers:
+      - name: user
+        image: outage-replay:dev
+        args: [user]
+        env: [{name: SHOP, value: "gate.shop.svc.cluster.local:8080"}]

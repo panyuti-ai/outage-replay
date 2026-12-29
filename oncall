@@ -16,7 +16,7 @@ quiet() { "$@" >/dev/null 2>&1; }
 now() { date -u +%s; }
 span() { printf '%dm %02ds' $(($1 / 60)) $(($1 % 60)); }
 nodes() { docker ps -a --filter "label=io.x-k8s.kind.cluster=$CLUSTER" --format '{{.Names}}' | sort; }
-workers() { nodes | grep worker; }
+workers() { docker ps --filter "label=io.x-k8s.kind.cluster=$CLUSTER" --format '{{.Names}}' | grep worker | sort; }
 api() { quiet timeout "${1:-5}" kubectl get namespace shop; }
 event() { echo "$(now) $*" >>"$STATE/events"; }
 load() { # copies an image into every machine
@@ -55,7 +55,7 @@ start() {
   fi
   say "1/4 Building the shop and its users" "1/4 做出商店和使用者"
   docker build -q -t outage-replay:dev . >/dev/null
-  say "2/4 Starting four machines" "2/4 開四台機器"
+  say "2/4 Starting $(grep -o 'role:' "$DIR/kind.yaml" | wc -l) machines" "2/4 開 $(grep -o 'role:' "$DIR/kind.yaml" | wc -l) 台機器"
   quiet kind delete cluster --name $CLUSTER || true
   kind create cluster --name $CLUSTER --config "${KIND_CONFIG:-$DIR/kind.yaml}" --kubeconfig "$KUBECONFIG"
   load outage-replay:dev
@@ -134,10 +134,8 @@ POD
   done
   for n in $(seq 1 30); do
     phases=$(kubectl -n shop get pods -l app=reach -o jsonpath='{.items[*].status.phase}' || true)
-    case $phases in
-      *Failed*) return 1 ;;
-      "Succeeded Succeeded Succeeded") return ;;
-    esac
+    [[ $phases != *Failed* ]] || return 1
+    [[ $phases =~ ^(Succeeded\ ?)+$ ]] && return
     sleep 2
   done
   die "Kubernetes is still catching up. Try again in a minute." "K8s 還在恢復，等一分鐘再試一次"

@@ -18,7 +18,18 @@
 
 **The policy check fails closed, like Reddit's did.** It allows everything it is asked about. What matters is that it has to be asked, over the network that just broke.
 
-## Both
+## Grafana, July 2019
+
+**Nobody deletes anything.** The scheduler of Kubernetes pushes the stores out on its own. The change only opens two stores for somebody else.
+
+**A store asks for 60% of a machine,** measured on your computer when the shift starts, so one fits and two do not. It only asks. It uses a few megabytes.
+
+**The second half comes from the first.** Partners keep what they could not send and push with up to 80 batches at once when they are behind, as Prometheus does. The gate unpacks each batch in memory. That is fine on a normal day and too much for 96 MB after an outage.
+
+**The evening before has to be rebuilt for the proof.** A store that was pushed out comes back with a priority, so the same change could never hurt twice. `prove` restarts the stores while no class is the default, and then puts your classes back.
+
+## All
+
 
 **Users are measured from outside.** One visitor a second, each with a new name lookup and a new connection, who leaves after one second. That limit matters: under pressure DNS gets slow long before it stops, and a visitor who waits three seconds hides half of the outage. Results are read from the machine's disk, not through kubectl, because kubectl is one of the things that stops working.
 

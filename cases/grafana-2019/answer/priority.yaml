@@ -1,0 +1,2 @@
+# kubectl -n shop patch deployment store --patch-file cases/grafana-2019/answer/priority.yaml
+spec: {template: {spec: {priorityClassName: high}}}

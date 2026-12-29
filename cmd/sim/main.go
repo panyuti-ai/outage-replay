@@ -23,7 +23,7 @@ const account = "/var/run/secrets/kubernetes.io/serviceaccount/"
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: sim web|user|agent|fill|reach|policy")
+		log.Fatal("usage: sim web|user|agent|fill|reach|policy|store|gate|feed")
 	}
 	switch os.Args[1] {
 	case "web":
@@ -43,6 +43,12 @@ func main() {
 		}
 	case "policy":
 		policy(env("HOST", "policy.policy.svc"), env("CONFIGURATION", "policy"))
+	case "store":
+		store(pause("WORK", 200*time.Millisecond), pause("FLUSH", 20*time.Second))
+	case "gate":
+		log.Fatal(http.ListenAndServe(":8080", newGate(env("STORES", "store.shop.svc.cluster.local:8080"), number("NEED", 2))))
+	case "feed":
+		feed(env("GATE", "http://gate.shop.svc.cluster.local:8080"), pause("EVERY", 200*time.Millisecond), number("MOST", 80), number("BYTES", 2<<20))
 	default:
 		log.Fatalf("unknown part %q", os.Args[1])
 	}

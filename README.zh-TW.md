@@ -6,12 +6,13 @@
 
     ./oncall start
 
-它會開四台小機器、開一間商店，然後有人上了一個改動，商店就照著那家公司當年的樣子倒掉，連 `kubectl` 都可能沒反應。你先把商店救回來，再改掉一個東西讓它不會發生第二次。最後工具會把一模一樣的改動再上一次，看你改得對不對。
+它會開幾台小機器、開一間商店，然後有人上了一個改動，商店就照著那家公司當年的樣子倒掉，連 `kubectl` 都可能沒反應。你先把商店救回來，再改掉一個東西讓它不會發生第二次。最後工具會把一模一樣的改動再上一次，看你改得對不對。
 
 | 事故 | 發生什麼事 | 怎麼開始 |
 | --- | --- | --- |
 | [OpenAI，2024 年 12 月 11 日](https://status.openai.com/incidents/ctrsv3lwd797) | 一個監控工具把 API server（K8s 的總機）打爆，DNS 跟著倒 | `./oncall start` |
 | [Reddit，2023 年 3 月 14 日](https://www.reddit.com/r/RedditEng/comments/11xx5o0/you_broke_reddit_the_piday_outage/) | 升級一切順利，然後每一頁都打不開 | `./oncall start reddit-2023` |
+| [Grafana Labs，2019 年 7 月 19 日](https://grafana.com/blog/how-a-production-outage-was-caused-using-kubernetes-pod-priorities/) | 來了一個大客戶，其他客人全部不能下單 | `./oncall start grafana-2019` |
 
 ## 試試看
 
@@ -68,6 +69,22 @@
 
 </details>
 
+<details><summary>有雷：Grafana 那場的測試結果</summary>
+
+一模一樣的改動再上一次，看兩分鐘：
+
+| 先改了什麼 | 120 次裡打不開幾次 | `kubectl` 沒回應 |
+| --- | --- | --- |
+| 什麼都不改 | 119 | 從來沒有 |
+| PodDisruptionBudget：規定至少留 2 個 store | 117 | 從來沒有 |
+| 我們的 store 改用 `high` | 0 | 從來沒有 |
+| `medium` 不再是預設值 | 0 | 從來沒有 |
+| `medium` 不准擠掉別人 | 0 | 從來沒有 |
+
+第二列是陷阱：看起來就是為這種事做的，卻擋不住。原因和最後三列各自的代價，寫在[解答](cases/grafana-2019/answer/README.zh.md)裡。
+
+</details>
+
 ## 跟真的差在哪
 
 OpenAI：
@@ -83,10 +100,17 @@ Reddit：
 - Reddit 有好幾份的東西，這裡都只有一份。安檢程式什麼都放行，Reddit 用的是 Open Policy Agent。
 - Reddit 當時沒有及時找到原因，從備份還原整個叢集，總共 314 分鐘。這裡你找得到。
 
+Grafana：
+
+- 這裡我們有 3 個 store，新客戶有 2 個。Grafana 比這多。這裡幾秒就擠完了。
+- 這裡的 store 離開前要花 20 秒把訂單寫下來。真的那種，手上最多有 12 小時的資料。
+- 備用機器早就做好，只是關著。Grafana 是把叢集加大。
+- `prove` 會先回到事故前一晚：store 在有優先順序之前就在跑，備用機器也都關著。
+
 ## 也可以看看
 
-- [sevzero](https://github.com/runbook-cloud/sevzero) 題目多很多（2026 年 12 月 27 日有 176 題），也有一題是照這次事故做的。照它自己的說明，那一題練的是單台機器上「請求被限速」，題目也會告訴你要修什麼。想練得廣就選它。
+- [sevzero](https://github.com/runbook-cloud/sevzero) 題目多很多（2026 年 12 月 27 日有 176 題），也有一題是照 OpenAI 那次事故做的。照它自己的說明，那一題練的是單台機器上「請求被限速」，題目也會告訴你要修什麼。想練得廣就選它。
 - [Kubelings](https://labs.iximiuz.com/courses/kubelings-dbd840c8/module-09/incident-reddit-piday) 把 Reddit 那次講得很清楚，還有幾題問答，但沒有真的叢集可以修。
-- [SREGym](https://arxiv.org/abs/2605.07161) 把公開的事故報告做成給 AI 考的題目。
+- [SREGym](https://arxiv.org/abs/2605.07161) 把公開的事故報告做成給 AI 考的題目，其中一題也是照 Grafana 這份報告做的。
 
 [這是做給誰的](docs/PRODUCT.md) · [怎麼做的](docs/DESIGN.md) · [會對你的電腦做什麼](docs/SECURITY.md)
